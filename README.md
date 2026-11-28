@@ -59,20 +59,15 @@ Inspected from the local MLflow database and saved report. The database is exclu
 | Input tokens | 55,891 | Recorded chat usage |
 | Output tokens | 994 | Recorded chat usage |
 | Total tokens | 56,885 | 16 model traces reporting usage |
+| Average input tokens per model request | 3,493.19 | 55,891 input tokens / 16 model traces |
+| Average output tokens per model request | 62.13 | 994 output tokens / 16 model traces |
+| Average total tokens per model request | 3,555.31 | 56,885 total tokens / 16 model traces |
 | Trace count | 32 | All have `OK` status |
-| Actual cost in USD | **Not recorded** | No cost metric persisted |
+| Dashboard-reported model cost | **$0.019252 USD** | `gemini-3.5-flash-lite`; supplied dashboard screenshot, November 21–28 |
 
-A successful trace means an operation completed; an evaluation pass means its answer met the assertions. Token totals cover chat usage reported by the integration, and do not establish embedding usage or total billed usage.
+A successful trace means an operation completed; an evaluation pass means its answer met the assertions. Token totals cover chat usage reported by the integration, and do not establish embedding usage or total billed usage. Per-request token figures are averages across model calls, not individual customer messages or evaluation cases: a conversation turn can make multiple model calls when tools are used.
 
-Cost can be estimated using rates applicable to the exact model and date:
-
-```text
-estimated chat cost (USD) =
-    (55,891 × input_price_per_million
-     + 994 × output_price_per_million) / 1,000,000
-```
-
-Add embedding costs separately. Provider billing, caching rules, and current prices must be checked before treating this estimate as a bill. The current evaluation CLI does not automatically calculate dollar cost.
+The supplied cost dashboard reports **$0.019252 USD** (approximately **1.93 US cents**), attributed entirely to `gemini-3.5-flash-lite`, with the increase shown on November 28. This is the dashboard total for the displayed period; the screenshot does not establish that all usage belongs exclusively to the 15-case evaluation run. Embedding costs are not shown in this model breakdown. The current evaluation CLI does not automatically persist a dollar-cost metric.
 
 ## Local setup
 
