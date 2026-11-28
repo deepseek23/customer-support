@@ -1,0 +1,16 @@
+services:
+  backend:
+    image: aster-row-backend:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    env_file:
+      - .env
+    environment:
+      API_HOST: 0.0.0.0
+      API_PORT: 8000
+      LOG_TO_FILE: "false"
+    ports:
+      # The API remains on 8000 inside Docker; 9000 is the host-facing port.
+      - "9000:8000"
+    restart: unless-stopped

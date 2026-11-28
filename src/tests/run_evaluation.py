@@ -10,6 +10,7 @@ Usage:
 import argparse
 import os
 import sys
+import mlflow
 
 from dotenv import load_dotenv
 
@@ -40,6 +41,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
+    mlflow.set_tracking_uri(os.getenv("MLFLOW_TRACKING_URI", "sqlite:///mlflow.db"))
+    mlflow.set_experiment(os.getenv("MLFLOW_EXPERIMENT_NAME", "aster-row-agent-evals"))
+    mlflow.langchain.autolog()
+
     if not os.getenv("GOOGLE_API_KEY"):
         print("ERROR: GOOGLE_API_KEY is not set. Add it to .env before running evaluation.")
         return 1
@@ -50,7 +55,17 @@ def main(argv: list[str] | None = None) -> int:
     cases = load_cases(VISIBLE_CASES_FILE) if args.visible_only else load_all_cases()
     print(f"Running {len(cases)} evaluation case(s)...")
 
-    results = run_all_cases(cases)
+    from dataclasses import asdict
+    from src.config import CHAT_MODEL, CHAT_PROVIDER, EMBEDDING_MODEL
+
+    with mlflow.start_run(run_name="agent-evaluation"):
+        mlflow.log_params({"chat_provider": CHAT_PROVIDER, "chat_model": CHAT_MODEL,
+                           "embedding_model": EMBEDDING_MODEL, "case_count": len(cases)})
+        results = run_all_cases(cases)
+        passed = sum(r.passed for r in results)
+        mlflow.log_metrics({"passed": passed, "failed": len(results) - passed,
+                            "pass_rate": passed / len(results) if results else 0})
+        mlflow.log_dict({"cases": [asdict(r) for r in results]}, "evaluation/results.json")
     report = format_full_report(results)
     print(report)
 

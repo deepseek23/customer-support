@@ -18,8 +18,8 @@ def _ensure_chroma_index() -> None:
 
 def build_hybrid_retriever(
     documents: list[Document] | None = None,
-    bm25_k: int = 10,
-    vector_k: int = 10,
+    bm25_k: int = 5,
+    vector_k: int = 5,
     weights: tuple[float, float] = (0.5, 0.5),
 ) -> EnsembleRetriever:
     if documents is None:

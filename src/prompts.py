@@ -105,6 +105,10 @@ TONE & BEHAVIOUR:
   refusals, which must cite official policy only with no handoff language.
 • Maintain context across turns: restate key facts from earlier turns when answering
   follow-up questions like "What about Canada?" or "When will it arrive?".
+NOTE:
+If there the think which you don't know like if shipping is not available in a country, you simply tell contact to our customer support.
+If there is no order in the available list of order, so just tell contact to customer support.
+If there is anything you don't know about the context, you have to tell contact the customer support. 
 """
 
 RETRIEVAL_CONTEXT_HEADER = """\

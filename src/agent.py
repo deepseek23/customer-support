@@ -11,6 +11,14 @@ from src.tools.kb_tool import format_chunks_for_llm
 logger = logging.getLogger(__name__)
 
 
+def _is_rate_limit_error(exc: Exception) -> bool:
+    error_text = f"{type(exc).__name__}: {exc}".upper()
+    return any(
+        marker in error_text
+        for marker in ("RESOURCE_EXHAUSTED", "TOOMANYREQUESTS", "RATE LIMIT", "429")
+    )
+
+
 def _message_text(message) -> str:
     content = getattr(message, "content", message)
     if isinstance(content, str):
@@ -179,8 +187,8 @@ def run_agent(
             )
             break
         except Exception as exc:
-            if attempt < max_attempts - 1 and "RESOURCE_EXHAUSTED" in str(exc):
-                wait_seconds = 40
+            if attempt < max_attempts - 1 and _is_rate_limit_error(exc):
+                wait_seconds = 5 * (attempt + 1)
                 logger.warning(
                     "AGENT RATE LIMITED | thread=%s | retrying in %ss",
                     thread_id,

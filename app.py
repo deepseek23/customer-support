@@ -1,10 +1,12 @@
 import json
 import requests
 from datetime import datetime
+# pyrefly: ignore[missing-import]
 import streamlit as st
 
 # ── Config ────────────────────────────────────────────────────────────────────
-API_BASE_URL   = "http://localhost:8000"
+# API_BASE_URL = "http://localhost:9000"
+API_BASE_URL   = "https://aster-row-backend.onrender.com"
 CHAT_ENDPOINT  = f"{API_BASE_URL}/chat"
 HEALTH_ENDPOINT = f"{API_BASE_URL}/health"
 
@@ -16,7 +18,6 @@ for key, default in [
     ("thread_id", None),
     ("api_ok", None),
     ("show_trace", False),
-    ("pending_suggestion", None),
 ]:
     if key not in st.session_state:
         st.session_state[key] = default
@@ -74,23 +75,12 @@ for msg in st.session_state.messages:
             with st.expander("🔍 Agent trace"):
                 st.json(msg["trace"])
 
-# Suggestions (Only display if no messages exist)
+# Welcome banner (Only display if no messages exist)
 if not st.session_state.messages:
     st.info("👋 How can we help you? Ask us about orders, returns, product care, or anything else.")
-    
-    suggestions = ["Track my order", "Start a return", "Product care", "Store hours", "Talk to a person"]
-    cols = st.columns(len(suggestions))
-    for col, suggestion in zip(cols, suggestions):
-        if col.button(suggestion):
-            st.session_state.pending_suggestion = suggestion
-            st.rerun()
 
-# Input handling (from input box or queued suggestion)
+# Input handling
 prompt = st.chat_input("Message support...", disabled=not st.session_state.api_ok)
-
-if st.session_state.pending_suggestion:
-    prompt = st.session_state.pending_suggestion
-    st.session_state.pending_suggestion = None
 
 if prompt:
     # Append and render user message
