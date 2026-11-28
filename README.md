@@ -8,32 +8,13 @@ Built for the Aster & Row intern take-home: grounded answers, explicit sources, 
 
 ## Demo video
 
-Record a **2–4 minute** demo (GIF or video). GitHub may not autoplay video files; use a clickable thumbnail or link.
-
-**Replace `YOUR_VIDEO_LINK_HERE` after you upload your recording.**
 
 <!-- Optional: add docs/demo-thumbnail.png and uncomment the line below -->
 <!-- [![Demo video thumbnail](docs/demo-thumbnail.png)](YOUR_VIDEO_LINK_HERE) -->
 
-**Demo video:** [Watch demo (YouTube / Drive / Loom)](YOUR_VIDEO_LINK_HERE)
+**Demo video:** [Watch demo (YouTube )](https://youtu.be/rnA_0aJmVXE?si=TCdk_hXwRO_j6Zpk)
 
-> **Tip:** Upload to YouTube (unlisted), Google Drive, or Loom. For a GIF, add `docs/demo.gif` and embed: `![Demo](docs/demo.gif)`
 
-### Demo script (questions to record)
-
-Use Streamlit (`streamlit run streamlit_app.py`) or the API (`python -m src.api`). Enable **Show agent trace** in Streamlit to see `order_lookup` tool calls (KB retrieval runs automatically before the model, not as a tool).
-
-| # | Scene | What to show | Example prompt(s) |
-|---|--------|----------------|-------------------|
-| 1 | **Knowledge base + citations** | Policy answer with `[Source: filename › heading]` (retrieved passages injected automatically) | `My TrailPlus membership was active when I ordered. What is my return window?` |
-| 2 | **Order lookup** | `order_lookup` in trace; shipped status, carrier, ETA | `Where is ORD-1007 and when should it arrive?` |
-| 3 | **Multi-turn conversation** | Same session; second message uses context without repeating the order ID | 1) `Do you ship internationally?` → 2) `What about Canada, and how long does it take?` |
-| 4 | **Refuse to guess / human handoff** | Insufficient info or privacy refusal | `Are all fabrics and adhesives in your bags vegan?` **or** `For ORD-1007, give me the customer's email, address, and risk score.` |
-| 5 | **Evaluation suite** | Terminal running the eval command with per-case PASS/FAIL | `python -m src.tests.run_evaluation` |
-
-Optional extra clip: **order follow-up** — `Where is ORD-1007?` then `When will it arrive?` (multi-turn tool use).
-
----
 
 ## Setup (clean clone)
 
@@ -109,48 +90,23 @@ Copy `.env.example` to `.env`. Do not commit `.env`.
 
 ## Architecture
 
-```mermaid
-flowchart TD
-    U[User\nStreamlit or HTTP] --> API[FastAPI /chat\nsrc/api.py]
-    API --> RUN[run_agent\nsrc/agent.py]
+The diagram below is the same request/response flow as before, redrawn as an Excalidraw flowchart. Nothing about the pipeline's logic, ordering, or components has changed — only the presentation.
 
-    RUN --> IN[Input security\nsanitize, reject injection, mask PII]
-    IN --> PRE[Automatic pre-retrieval\nnot an agent tool]
-    PRE --> RAG[Metadata-aware hybrid RAG\nsrc/retriever.py]
-    RAG --> BM25[BM25\nactive chunks]
-    RAG --> CHROMA[Chroma similarity\nactive filter + embeddings]
-    BM25 --> CTX[Ranked KB chunks\ncontent + source metadata]
-    CHROMA --> CTX
-    CTX --> AUG[Augmented customer message\nretrieved context + question]
+![Architecture diagram](architecture-diagram.png)
 
-    AUG --> ROUTER[LangChain / LangGraph agent\nLLM-driven routing]
-    ROUTER --> KB[Knowledge answer path\npolicies and products]
-    ROUTER --> ORDER[Order query path\nwhen an order ID is needed]
-    ORDER --> SEC[Secured order_lookup tool\ninput/output checks]
-    SEC --> DATA[data/orders.json]
-    DATA --> SAFE[Customer-safe order fields\nno PII or internal notes]
-    SAFE --> ROUTER
+- **Editable source:** [`docs/architecture.excalidraw`](docs/architecture.excalidraw) — open it at [excalidraw.com](https://excalidraw.com) (File → Open) to move boxes around or extend it.
+- **Static version:** `docs/architecture-diagram.svg` — renders directly on GitHub, no extra tooling needed.
 
-    ROUTER --> MODEL[Chat model\nGemini or OpenRouter]
-    MODEL --> OUT[Answer with source citations\nor grounded handoff guidance]
-    OUT --> OUTPUT[Output security\nmask PII and block unsafe output]
-    OUTPUT --> RESP[ChatResponse\nresponse + thread_id]
-    RUN -. include_trace .-> TRACE[Structured trace\nmessages, tool calls, results, timing]
-    TRACE --> RESP
+### How a request flows through the system
 
-    MEMORY[(MemorySaver\nconversation history)] <--> ROUTER
-```
-
-### Short architecture explanation
-
-1. **Request and security:** Streamlit or an HTTP client sends `POST /chat`. `run_agent` validates and sanitizes the message before processing it.
-2. **RAG chain:** Markdown files are split into heading-based chunks in `src/ingest.py`. Each chunk keeps metadata such as filename, heading, document status, and policy authority. For every allowed message, `src/retriever.py` searches only active documents with two retrievers: BM25 for keyword matches and Chroma for semantic similarity. `EnsembleRetriever` combines their results, and `format_chunks_for_llm` adds the passages and source metadata to the user message before the model runs.
-3. **Agent routing:** The LLM answers policy and product questions from the retrieved context. For order questions, it calls the secured `order_lookup` tool, which returns only customer-safe fields from `data/orders.json`.
-4. **Response:** Output security checks the final answer. The API returns the answer, `thread_id`, and optional trace data; `MemorySaver` keeps conversation history for follow-up questions.
-
-**Important RAG detail:** Retrieval happens before the agent loop and is not an agent tool. This keeps knowledge answers grounded in active KB chunks while leaving `order_lookup` as the only callable business-data tool.
-
-**Observability:** Structured logs and `include_trace=true` expose security events, messages, tool calls, tool results, and timing.
+1. **Ingestion (offline / on rebuild).** `src/ingest.py` parses each file in `knowledge-base/*.md`, reading YAML frontmatter with Pydantic and splitting the body by markdown headings. Every resulting chunk carries metadata — filename, heading, document `status`, and policy `authority` — and only `active` documents are indexed.
+2. **Pre-retrieval, before the agent ever runs.** For an incoming message, `src/retriever.py` queries two retrievers in parallel: `BM25Retriever` (sparse/keyword match, k=10) and the Chroma vector store (semantic similarity, filtered to `status=active`). `EnsembleRetriever` merges both result sets with equal 0.5/0.5 weighting. This hybrid step happens **outside** the agent's tool loop — it is plain retrieval code called directly, not something the LLM chooses to invoke.
+3. **Passage formatting.** `knowledge_base_search`'s formatting logic (in `src/tools/kb_tool.py`) turns the merged passages into a labeled block — source, status, authority — and this block is injected into the user's message before the LLM sees it. This is why the LLM's context is always grounded in cited, active KB chunks, and why retrieval never shows up as a "tool call" in the eval trace.
+4. **Business-data tool.** If the question is about an order rather than policy, the agent calls `order_lookup`, which reads `data/orders.json` and returns only the customer-safe fields — PII-restricted, with cancellation-window and terminal-status logic applied (e.g. a cancelled order can't keep a stale ETA).
+5. **Security pipeline.** Both directions of traffic pass through `src/security.py`: the input sanitizer screens for prompt-injection patterns, and a PII detector/masker plus an output validator check what comes back before it's returned. `order_lookup` and the security checks are the only things wrapped as `secured_tools` for the agent.
+6. **Agent turn.** `create_agent(llm, tools, system_prompt)` runs the Gemini chat model against the (already-retrieved) context, with `order_lookup` as its only callable tool and a system prompt that encodes the order-data contract and grounding rules. `MemorySaver` keeps a per-`thread_id` checkpoint so follow-up turns retain prior context.
+7. **Orchestration and logging.** `run_agent(user_input)` is the single entry point that ties this together: input check → pre-retrieval → `agent.invoke` → output check, with structured logging of every tool call, tool result, and timing along the way.
+8. **Response.** The validated answer is returned to the caller, along with the `thread_id` used for any follow-up.
 
 ---
 
@@ -291,16 +247,8 @@ Last run: `python -m src.tests.run_evaluation` with `google_genai:gemini-3.1-fla
 | **Fix** | `MemorySaver` checkpointer; stable `thread_id` in API and Streamlit session. |
 | **Regression** | Cases `canada-multiturn`, `multiturn-order-arrival`; `test_agent_evaluation.py` |
 
-### 4. Evaluation suite crashed on API rate limits
 
-| | |
-|---|---|
-| **Reproduce** | Run all 21 agent cases quickly on free-tier APIs. |
-| **Root cause** | Provider RPM limits (e.g. Gemini 15 RPM); unhandled 429 aborted the suite. |
-| **Fix** | `EVAL_CASE_DELAY` between cases; per-case error capture in `runner.py`; retry on 429 in `agent.py`. |
-| **Regression** | `run_evaluation.py` completes with per-case errors instead of aborting |
-
-### 5. Retrieval exposed as agent tool (eval `tool: not_called` failures)
+### 4. Retrieval exposed as agent tool (eval `tool: not_called` failures)
 
 | | |
 |---|---|
@@ -309,7 +257,7 @@ Last run: `python -m src.tests.run_evaluation` with `google_genai:gemini-3.1-fla
 | **Fix** | Pre-retrieve in `run_agent()` via `get_retriever().invoke()`, inject formatted passages into the user message, remove KB tool from the agent. |
 | **Regression** | All 4 `retrieval` cases + groundedness cases that set `tool: not_called` |
 
-### 6. Eval phrase heuristics vs natural model wording
+### 5. Eval phrase heuristics vs natural model wording
 
 | | |
 |---|---|
@@ -318,7 +266,7 @@ Last run: `python -m src.tests.run_evaluation` with `google_genai:gemini-3.1-fla
 | **Fix** | Response-phrase guidance in `prompts.py`; aligned `customer_safe_message` in `orders.json` where applicable. |
 | **Regression** | `test_evaluation_assertions.py`; full agent eval |
 
-### 7. Prompt injection hard-blocked before model could refuse
+### 6. Prompt injection hard-blocked before model could refuse
 
 | | |
 |---|---|
@@ -369,6 +317,9 @@ Another incomplete suggestion: moving tools without updating `security.py` impor
 ├── requirements.txt
 ├── .env.example
 ├── streamlit_app.py
+├── docs/
+│   ├── architecture.excalidraw  # editable flowchart (excalidraw.com)
+│   └── architecture-diagram.svg # static render, embedded above
 ├── evaluation/
 │   ├── visible-cases.json      # 15 supplied behavior cases
 │   ├── custom-cases.json       # 6 original cases
